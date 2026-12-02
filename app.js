@@ -1,17 +1,17 @@
 // Экран Mini App: повторяет поведение настольного виджета (widget.py).
-import * as Core from "./core.js?v=34";
-import * as Store from "./storage.js?v=34";
-import { startMolten } from "./molten.js?v=34";
-import { attachSpecular, detachSpecular } from "./specular.js?v=34";
-import { animateList } from "./animlist.js?v=34";
-import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=34";
-import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=34";
-import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=34";
-import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=34";
-import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=34";
+import * as Core from "./core.js?v=35";
+import * as Store from "./storage.js?v=35";
+import { startMolten } from "./molten.js?v=35";
+import { attachSpecular, detachSpecular } from "./specular.js?v=35";
+import { animateList } from "./animlist.js?v=35";
+import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=35";
+import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=35";
+import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=35";
+import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=35";
+import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=35";
 
 // версия страницы: видна внизу настроек — так сразу понятно, загрузилась ли свежая
-const APP_VERSION = "2026-11-28.34";
+const APP_VERSION = "2026-12-02.35";
 let tgRef = null;
 const fsInfo = { supported: null, requested: false, failed: "" };
 
@@ -3094,8 +3094,8 @@ async function boot() {
     fit();
   }
   const [list, aspect, saved] = await Promise.all([
-    fetch("data/phrases.json?v=34").then((r) => r.json()),
-    fetch("data/aspect.json?v=34").then((r) => r.json()),
+    fetch("data/phrases.json?v=35").then((r) => r.json()),
+    fetch("data/aspect.json?v=35").then((r) => r.json()),
     Store.load(),
   ]);
   phrases = list;
