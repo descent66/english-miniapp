@@ -201,14 +201,16 @@ export class Progress {
   // --- выбор следующей карточки ---
   /** types — необязательный набор видов (Set строк phrase.type): режим «что учить». null = все виды.
    *  levels — необязательный набор уровней (Set строк phrase.level: "A2", "B1", "B2"); null = все. Только в core.js (в core.py нет).
-   *  onlyNew — «Только новые»: только ни разу не показанные, без повторений и проверок. Только в core.js. */
-  pick(recent = [], now = nowSec(), types = null, levels = null, onlyNew = false) {
+   *  onlyNew — «Только новые»: только ни разу не показанные, без повторений и проверок. Только в core.js.
+   *  onlyLearned — «Только выученные»: только уже выученные (с учётом видов и уровней). Только в core.js. */
+  pick(recent = [], now = nowSec(), types = null, levels = null, onlyNew = false, onlyLearned = false) {
     const skip = new Set(recent.slice(-RECENT_SKIP));
-    const dueLearning = [], dueNew = [], unseen = [], waiting = [], dueCheck = [];
+    const dueLearning = [], dueNew = [], unseen = [], waiting = [], dueCheck = [], learned = [];
     for (const key of this.phrases.keys()) {
       if (types && !types.has(this.phrases.get(key).type)) continue;
       if (levels && !levels.has(this.phrases.get(key).level)) continue;
       const st = this.state(key);
+      if (st === "mastered") learned.push(key);
       if (st === "mastered" && checkDue(this.cards[key]) <= now && !skip.has(key)) dueCheck.push(key);
       if (st === "mastered" || st === "known") continue;
       const c = this.cards[key];
@@ -219,6 +221,10 @@ export class Progress {
     const sorted = (pairs) => [...pairs].sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0));
     const free = (pairs) => sorted(pairs).map((x) => x[1]).filter((k) => !skip.has(k));
 
+    if (onlyLearned) {
+      const fresh = learned.filter((k) => !skip.has(k));
+      return fresh.length ? this._pickByCategory(fresh) : learned.length ? pick1(learned) : null;
+    }
     if (onlyNew) {
       const fresh = unseen.filter((k) => !skip.has(k));
       return fresh.length ? this._pickByCategory(fresh) : unseen.length ? pick1(unseen) : null;
@@ -343,6 +349,10 @@ export class Progress {
     const day = dayKey(today);
     if (!this.data.days) this.data.days = {};
     const d = this.data.days[day] || (this.data.days[day] = { correct: 0, answered: 0 });
+    // by — счёт дня по устройствам (id → [верных, ответов]): при объединении с другого устройства складывается, а не заменяется; "_" — записи без id устройства
+    if (!d.by) d.by = { _: [d.correct, d.answered] };
+    const b = d.by[this.dev || "_"] || (d.by[this.dev || "_"] = [0, 0]);
+    b[1] += 1; b[0] += correct ? 1 : 0;
     d.answered += 1;
     d.correct += correct ? 1 : 0;
     this.save();

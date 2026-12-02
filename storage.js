@@ -8,6 +8,15 @@ const STATE_CODE = { new: 0, learning: 1, mastered: 2, known: 3 };
 const STATE_NAME = ["new", "learning", "mastered", "known"];
 const LS_KEY = "english-miniapp-progress";
 
+/** Короткий id этого устройства (для счёта дня по устройствам); хранится только на самом устройстве. */
+export function deviceId() {
+  try {
+    let id = localStorage.getItem("english-miniapp-dev");
+    if (!id) localStorage.setItem("english-miniapp-dev", id = Math.random().toString(36).slice(2, 7));
+    return id;
+  } catch { return "_"; }
+}
+
 /** Компактная запись прогресса (карточки — короткими массивами, чтобы влезало в меньше кусков). */
 export function pack(data, ts = Date.now()) {
   const cards = {};
@@ -16,7 +25,7 @@ export function pack(data, ts = Date.now()) {
       ...(c.chk || c.t ? [c.chk || 0] : []), ...(c.t ? [Math.round(c.t)] : [])];   // 7-й (chk) — сколько проверок выученного пройдено; 8-й (t) — когда карточка менялась; только если есть
   }
   const days = {};
-  for (const [d, v] of Object.entries(data.days || {})) days[d] = [v.correct, v.answered];
+  for (const [d, v] of Object.entries(data.days || {})) days[d] = v.by ? [v.correct, v.answered, v.by] : [v.correct, v.answered];
   const out = { v: 1, ts, cards, recent: data.recent || [], days };
   if (data.goal != null) out.goal = data.goal;
   if (data.settings) out.s = data.settings;
@@ -49,7 +58,7 @@ export function unpack(text) {
     cards[k] = c;
   }
   const days = {};
-  for (const [d, a] of Object.entries(o.days || {})) days[d] = { correct: a[0], answered: a[1] };
+  for (const [d, a] of Object.entries(o.days || {})) days[d] = a[2] ? { correct: a[0], answered: a[1], by: a[2] } : { correct: a[0], answered: a[1] };
   const data = { cards, recent: o.recent || [], days };
   if (o.goal != null) data.goal = o.goal;
   if (o.s) data.settings = o.s;
@@ -69,6 +78,18 @@ export function unpack(text) {
   return { data, ts: o.ts || 0 };
 }
 
+/** Счёт одного дня с двух устройств: у каждого устройства своя запись (растёт только вверх — берём большую), день = сумма по устройствам.
+ *  Запись без разбивки (старые версии) — одно «устройство» "_". */
+function mergeDay(x, y) {
+  const by = { ...(x.by || { _: [x.correct, x.answered] }) };
+  for (const [id, v] of Object.entries(y.by || { _: [y.correct, y.answered] })) {
+    const m = by[id];
+    by[id] = m ? [Math.max(m[0], v[0]), Math.max(m[1], v[1])] : v;
+  }
+  const sum = (i) => Object.values(by).reduce((s, v) => s + v[i], 0);
+  return { correct: sum(0), answered: sum(1), by };
+}
+
 /** Объединить прогресс с двух устройств: в target (он и возвращается) добавляется то, что новее в other.
  *  Карточки — по времени изменения t (у старых записей t нет — тогда остаётся из target); достижения, игры, «Исследователь» — объединение;
  *  опыт — больший; «Времена» — лучший результат; «Ассоциации» — недостающие слова. Остальное (настройки, недавние…) — из target. */
@@ -77,9 +98,8 @@ export function merge(target, other) {
   const a = target, b = other;
   a.cards = a.cards || {};
   for (const [k, c] of Object.entries(b.cards || {})) if (!a.cards[k] || (c.t || 0) > (a.cards[k].t || 0)) a.cards[k] = c;
-  // shortcut: за день берётся устройство, где ответов больше (не сумма) — если в один день отвечали на двух, счёт дня занижен; точно — только счётчики по устройствам
   a.days = a.days || {};
-  for (const [d, v] of Object.entries(b.days || {})) if (!a.days[d] || v.answered > a.days[d].answered) a.days[d] = v;
+  for (const [d, v] of Object.entries(b.days || {})) a.days[d] = a.days[d] ? mergeDay(a.days[d], v) : v;
   if (b.ach) { a.ach = a.ach || {}; for (const [id, day] of Object.entries(b.ach)) if (!a.ach[id] || day < a.ach[id]) a.ach[id] = day; }
   for (const f of ["flawless", "explored"]) if (b[f]) a[f] = { ...b[f], ...a[f] };
   if (b.achSeen) a.achSeen = [...new Set([...(a.achSeen || []), ...b.achSeen])];

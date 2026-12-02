@@ -1,17 +1,17 @@
 // Экран Mini App: повторяет поведение настольного виджета (widget.py).
-import * as Core from "./core.js?v=35";
-import * as Store from "./storage.js?v=35";
-import { startMolten } from "./molten.js?v=35";
-import { attachSpecular, detachSpecular } from "./specular.js?v=35";
-import { animateList } from "./animlist.js?v=35";
-import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=35";
-import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=35";
-import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=35";
-import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=35";
-import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=35";
+import * as Core from "./core.js?v=36";
+import * as Store from "./storage.js?v=36";
+import { startMolten } from "./molten.js?v=36";
+import { attachSpecular, detachSpecular } from "./specular.js?v=36";
+import { animateList } from "./animlist.js?v=36";
+import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=36";
+import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=36";
+import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=36";
+import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=36";
+import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=36";
 
 // версия страницы: видна внизу настроек — так сразу понятно, загрузилась ли свежая
-const APP_VERSION = "2026-12-02.35";
+const APP_VERSION = "2026-12-02.36";
 let tgRef = null;
 const fsInfo = { supported: null, requested: false, failed: "" };
 
@@ -384,13 +384,14 @@ function nextCard() {
     session.seen.push(key);
   } else {
     if (onlyNew() && cur !== null && progress.state(cur) === "unseen") { progress._card(cur); progress.save(); }   // показанное без ответа (пропуск, время вышло) больше не всплывёт
-    key = progress.pick(recent(), undefined, allowedTypes(), allowedLevels(), onlyNew());
+    key = progress.pick(recent(), undefined, allowedTypes(), allowedLevels(), onlyNew(), onlyLearned());
   }
   if (key === null) {
     cur = null;
     schedule(askSec(), "ask");
     setIdle(!filterOn() ? "Все фразы выучены 🎉" : ![...progress.phrases.values()].some(fits) ? "Таких карточек нет — измените выбор в «Что учить»"
-      : onlyNew() ? "Новых слов не осталось — выключите «Только новые» в «Что учить»" : "В выбранном всё выучено 🎉");
+      : onlyNew() ? "Новых слов не осталось — выключите «Только новые» в «Что учить»"
+      : onlyLearned() ? "Выученных слов пока нет — выключите «Только выученные» в «Что учить»" : "В выбранном всё выучено 🎉");
     return;
   }
   progress.data.recent = [...recent(), key].slice(-Core.RECENT_SKIP);
@@ -535,7 +536,8 @@ function reveal(ok) {
   el.entry.className = ok ? "ok" : "bad";
   const before = progress.state(cur);
   const loop = !!(session && session.loop && !session.finished);   // повтор закладок не меняет прогресс слова (сроки, «выучено»), а цель дня и серия считаются
-  const state = loop ? before : progress.record(cur, ok);
+  const practice = loop || (!session && onlyLearned() && before === "mastered" && ok);   // «Только выученные»: верный ответ не двигает сроки проверки (неверный — как обычная проверка, фраза вернётся в «Учу»)
+  const state = practice ? before : progress.record(cur, ok);
   if (session && !session.finished) { session.done += 1; session.correct += ok ? 1 : 0; }
   const todayBefore = progress.todayCorrect();
   recordAnswer(progress, ok);
@@ -544,7 +546,7 @@ function reveal(ok) {
   updateLevel();
   announceAchievements();
   if (ok && todayBefore < progress.goal() && progress.todayCorrect() >= progress.goal()) celebrate();
-  if (loop) {
+  if (practice) {
     setStatus(ok ? "Верно!" : "Неверно", ok ? "ok" : "bad");
   } else if (before === "mastered") {   // проверка выученного (раз в 3, 6, 12… недель)
     setStatus(ok ? "Верно! Проверка выученного пройдена" : "Неверно. Фраза вернулась в «Учу»", ok ? "ok" : "bad");
@@ -959,7 +961,7 @@ function appendRows(body, keys, kind) {
     const row = make("div", "item");
     const txt = make("div", "txt");
     const en = make("div", "en", key);
-    if (kind === "dict" || kind === "saved") en.append(" ", make("span", "dlvl", progress.phrases.get(key).level));   // уровень A2/B1/B2 — мелко и бледно после слова (в «Словаре» и «Закладках»)
+    en.append(" ", make("span", "dlvl", progress.phrases.get(key).level));   // уровень A2/B1/B2 — мелко и бледно после слова (в «Словаре», «Закладках», «Трудных» и «Выучено»)
     txt.append(en, make("div", "ru", progress.phrases.get(key).ru.slice(0, 2).join(" / ")));
     row.append(txt);
     if (kind === "saved") {
@@ -1955,7 +1957,8 @@ function allowedLevels() {
 }
 
 const onlyNew = () => !!settings().onlyNew;   // «Только новые»: карточки лишь из ни разу не показанных
-const filterOn = () => !!(allowedTypes() || allowedLevels() || onlyNew());
+const onlyLearned = () => !!settings().onlyLearned;   // «Только выученные»: карточки лишь из уже выученных
+const filterOn = () => !!(allowedTypes() || allowedLevels() || onlyNew() || onlyLearned());
 /** Подходит ли запись под выбранные виды и уровни. */
 const fits = (p) => (!allowedTypes() || allowedTypes().has(p.type)) && (!allowedLevels() || allowedLevels().has(p.level));
 
@@ -1976,7 +1979,7 @@ const refreshModeBtn = () => {
 function applyModes() {
   refreshModeBtn();
   if (session) return;                          // сессия «Повтор» живёт по своим правилам
-  if (!cur || !fits(progress.phrases.get(cur) || {}) || (onlyNew() && progress.state(cur) !== "unseen")) nextCard();
+  if (!cur || !fits(progress.phrases.get(cur) || {}) || (onlyNew() && progress.state(cur) !== "unseen") || (onlyLearned() && progress.state(cur) !== "mastered")) nextCard();
 }
 
 let modesOn = null;   // какие кнопки «Что учить» были выбраны в прошлой отрисовке окна (для плавной заливки)
@@ -1986,11 +1989,11 @@ function openModes() {
   const kindsAll = kindSel.size === KINDS.length, levelsAll = levelSel.size === LEVELS.length;
   // числа на кнопках учитывают второй фильтр: сколько записей этого вида при выбранных уровнях и наоборот
   const kindCount = {}, levelCount = {};
-  let fitCount = 0, newCount = 0;   // для «Карточки»: сколько записей при выбранных видах и уровнях и сколько из них ни разу не показывались
+  let fitCount = 0, newCount = 0, learnedCount = 0;   // для «Карточки»: сколько записей при выбранных видах и уровнях, сколько из них ни разу не показывались и сколько выучено
   for (const [key, p] of progress.phrases) {
     if (levelSel.has(p.level)) kindCount[p.type] = (kindCount[p.type] || 0) + 1;
     if (kindSel.has(p.type)) levelCount[p.level] = (levelCount[p.level] || 0) + 1;
-    if (kindSel.has(p.type) && levelSel.has(p.level)) { fitCount++; if (progress.state(key) === "unseen") newCount++; }
+    if (kindSel.has(p.type) && levelSel.has(p.level)) { fitCount++; if (progress.state(key) === "unseen") newCount++; else if (progress.state(key) === "mastered") learnedCount++; }
   }
   const save = (kinds, levels) => {
     const s = settings();
@@ -2038,13 +2041,14 @@ function openModes() {
     box.append(group("Виды", "Все виды", KINDS, kindSel, kindsAll, kindCount, "", (k) => save(k, levelSel)));
     box.append(group("Уровень", "Все уровни", LEVELS.map((l) => [l, l]), levelSel, levelsAll, levelCount, " levels", (l) => save(kindSel, l)));
     box.append(make("p", "levelnote", "A2 — попроще, B1 — средний, B2 — выше среднего."));
-    const cards = make("div", "kindsec"), cgrid = make("div", "kindgrid");
-    for (const [v, label, n] of [[false, "Все", fitCount], [true, "Только новые", newCount]]) {
+    const cards = make("div", "kindsec"), cgrid = make("div", "kindgrid levels");
+    for (const [mode, label, n] of [["all", "Все", fitCount], ["new", "Только новые", newCount], ["learned", "Только выученные", learnedCount]]) {
+      const on = mode === (onlyNew() ? "new" : onlyLearned() ? "learned" : "all");
       const b = make("button", "btn");
-      pick(b, "Карточки|" + v, onlyNew() === v);
-      b.setAttribute("aria-pressed", String(onlyNew() === v));
+      pick(b, "Карточки|" + mode, on);
+      b.setAttribute("aria-pressed", String(on));
       b.append(label, make("small", "", String(n)));
-      b.addEventListener("click", () => { settings().onlyNew = v; save(kindSel, levelSel); });
+      b.addEventListener("click", () => { settings().onlyNew = mode === "new"; settings().onlyLearned = mode === "learned"; save(kindSel, levelSel); });
       cgrid.append(b);
     }
     cards.append(make("div", "kindlabel", "Карточки"), cgrid);
@@ -3094,13 +3098,14 @@ async function boot() {
     fit();
   }
   const [list, aspect, saved] = await Promise.all([
-    fetch("data/phrases.json?v=35").then((r) => r.json()),
-    fetch("data/aspect.json?v=35").then((r) => r.json()),
+    fetch("data/phrases.json?v=36").then((r) => r.json()),
+    fetch("data/aspect.json?v=36").then((r) => r.json()),
     Store.load(),
   ]);
   phrases = list;
   Core.setAspect(aspect);
   progress = new Core.Progress(phrases, saved, Store.save);
+  progress.dev = Store.deviceId();   // счёт дня ведётся по устройствам — серия не рвётся, если в один день отвечали на телефоне и на компьютере
   initAchSeen(progress);   // что получено до обновления — считается просмотренным, красная точка только для новых
   initProgSeen(progress);  // то же для «Прогресса»: сравниваем с состоянием на момент первого запуска
   if (!progress.data.lvlSeen) { progress.data.lvlSeen = { l: Core.levelInfo(progress.data.xp || 0).level, x: progress.data.xp || 0 }; progress.save(); }   // и для «Уровня»
