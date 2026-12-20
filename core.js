@@ -1,6 +1,8 @@
 // Логика обучения — перенос core.py на JavaScript (то же поведение, те же числа).
 // Окна здесь нет: только проверка ответов, повторения, цель дня и выбор карточки.
 
+import { LANG } from "./lang.js?v=37";
+
 // ---------- Проверка ответа ----------
 
 export const SIMILARITY = 0.85; // ответ засчитывается, если совпал минимум на 85%
@@ -36,7 +38,14 @@ const NO_APOS = [
   [/'d\b/g, " would"],
 ];
 
+// Испанский и румынский: значки над буквами не обязательны («casa» = «casă»), артикль и «я» (yo, eu) в начале — тоже.
+const LEAD = { es: /^(el|la|los|las|un|una|unos|unas|yo) (?=.)/, ro: /^(un|o|a|eu) (?=.)/ };
+export const normalizeForeign = (text, code) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+  .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/gu, " ").trim().replace(LEAD[code], "");
+
+/** english = true — это ответ на изучаемом языке (не обязательно английском), false — на русском. */
 export function normalize(text, english) {
+  if (english && LANG.code !== "en") return normalizeForeign(text, LANG.code);
   let s = text.toLowerCase().replaceAll("ё", "е").replaceAll("’", "'").replaceAll("`", "'");
   if (english) for (const [re, repl] of NO_APOS) s = s.replace(re, repl);
   s = s.replace(/[^\p{L}\p{N}_\s]/gu, " ").replace(/\s+/gu, " ").trim();
@@ -219,7 +228,7 @@ export class Progress {
       else waiting.push([c.due, key]);
     }
     const sorted = (pairs) => [...pairs].sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0));
-    const free = (pairs) => sorted(pairs).map((x) => x[1]).filter((k) => !skip.has(k));
+    const free = (pairs, not = skip) => sorted(pairs).map((x) => x[1]).filter((k) => !not.has(k));
 
     if (onlyLearned) {
       const fresh = learned.filter((k) => !skip.has(k));
@@ -233,7 +242,7 @@ export class Progress {
     // проверка выученного — примерно каждая пятая карточка, пока такие есть
     if (dueCheck.length && Math.random() < CHECK_SHARE) return pick1(dueCheck);
     // проверки «учу» (по расписанию) идут первыми, но среди них — случайно
-    const due = free(dueLearning);
+    const due = free(dueLearning, LANG.intro ? new Set(recent.slice(-4)) : skip);   // после «знакомства» слово должно вернуться скоро, а не через 40 карточек
     if (due.length) return pick1(due);
     // остальное — один общий случайный пул: ещё не виденные + «новые» после ошибки
     const pool = unseen.filter((k) => !skip.has(k)).concat(free(dueNew));
@@ -266,6 +275,12 @@ export class Progress {
   }
 
   // --- результаты ---
+  /** «Знакомство» с новым словом (LANG.intro): показано вместе с переводом, спросить через минуту. */
+  introduce(key, now = nowSec()) {
+    Object.assign(this._card(key, now), { state: "learning", streak: 0, due: now + MIN });
+    this.save();
+  }
+
   /** Записать ответ на карточку. Возвращает новое состояние. */
   record(key, correct, now = nowSec()) {
     const seenBefore = Object.hasOwn(this.cards, key);

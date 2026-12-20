@@ -1,6 +1,8 @@
 // «Переводчик» (отдельная вкладка): логика без экрана. Перевод делает DeepL через маленького посредника на Cloudflare
 // (cloudflare/translate-worker.mjs): ключа DeepL в приложении нет и быть не должно. Адрес посредника — TRANSLATE_URL ниже;
 // если он пустой, вкладка честно пишет «Переводчик ещё не подключён». Введённые тексты нигде не сохраняются.
+import { LANG } from "./lang.js?v=37";
+
 export const TRANSLATE_URL = "https://translate.aipacanda.workers.dev/";            // сюда — адрес вида https://имя.workers.dev (не секрет)
 export const MAX_CHARS = 500;               // столько символов за раз (так же ограничивает и посредник)
 const TIMEOUT_MS = 15000;
@@ -43,7 +45,7 @@ export async function translate(text, dir, { url = TRANSLATE_URL, fetchFn = (...
   try {
     res = await fetchFn(url, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: t, from: dir === "en" ? "EN" : "RU" }), signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({ text: t, from: dir === "en" ? LANG.deepl : "RU", ...(LANG.deepl === "EN" ? {} : { lang: LANG.deepl }) }), signal: ctl ? ctl.signal : undefined,
     });
   } catch (e) {
     if (signal && signal.aborted) throw new TranslateError("cancelled");

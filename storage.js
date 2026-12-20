@@ -3,16 +3,18 @@
 // прогресс виден на любом его устройстве). Копия всегда лежит и в localStorage — как запас и
 // для проверки вне Телеграма. При загрузке берётся более свежая версия.
 
+import { LANG } from "./lang.js?v=37";
+
 const CHUNK = 3000;        // у Телеграма значение — до 4096 символов; берём с запасом
 const STATE_CODE = { new: 0, learning: 1, mastered: 2, known: 3 };
 const STATE_NAME = ["new", "learning", "mastered", "known"];
-const LS_KEY = "english-miniapp-progress";
+const LS_KEY = `${LANG.store}-progress`;
 
 /** Короткий id этого устройства (для счёта дня по устройствам); хранится только на самом устройстве. */
 export function deviceId() {
   try {
-    let id = localStorage.getItem("english-miniapp-dev");
-    if (!id) localStorage.setItem("english-miniapp-dev", id = Math.random().toString(36).slice(2, 7));
+    let id = localStorage.getItem(`${LANG.store}-dev`);
+    if (!id) localStorage.setItem(`${LANG.store}-dev`, id = Math.random().toString(36).slice(2, 7));
     return id;
   } catch { return "_"; }
 }

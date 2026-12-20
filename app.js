@@ -1,17 +1,19 @@
 // Экран Mini App: повторяет поведение настольного виджета (widget.py).
-import * as Core from "./core.js?v=36";
-import * as Store from "./storage.js?v=36";
-import { startMolten } from "./molten.js?v=36";
-import { attachSpecular, detachSpecular } from "./specular.js?v=36";
-import { animateList } from "./animlist.js?v=36";
-import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=36";
-import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=36";
-import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=36";
-import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=36";
-import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=36";
+import * as Core from "./core.js?v=37";
+import { LANG } from "./lang.js?v=37";
+import * as Store from "./storage.js?v=37";
+import { startMolten } from "./molten.js?v=37";
+import { attachSpecular, detachSpecular } from "./specular.js?v=37";
+import { animateList } from "./animlist.js?v=37";
+import { initTenses, fitBlanks, MASTERED } from "./tenses.js?v=37";
+import { initBook } from "./book.js?v=37";
+import { initAssoc, assocStatus, ASSOC } from "./assoc.js?v=37";
+import { checkKey, askWithFallback, googleMessage, richLines, toBase64, KEY_PAGE, MAX_FILES, MAX_PDF_BYTES, FILE_QUESTION, LEVELS as AI_LEVELS, DEFAULT_LEVEL as AI_DEFAULT } from "./ai.js?v=37";
+import { translate, recognizeText, guessDir, prepareImage, TranslateError, MAX_CHARS } from "./translator.js?v=37";
+import { GROUP_TITLES, GAMES, recordAnswer, recordSkip, nextXp, recordRound, recordExplored, checkAchievements, achievementStatus, initAchSeen, unseenAchievements, markAchievementsSeen, initProgSeen, progressChange, markProgressSeen } from "./achievements.js?v=37";
 
 // версия страницы: видна внизу настроек — так сразу понятно, загрузилась ли свежая
-const APP_VERSION = "2026-12-02.36";
+const APP_VERSION = "2026-12-20.37";
 let tgRef = null;
 const fsInfo = { supported: null, requested: false, failed: "" };
 
@@ -23,7 +25,7 @@ const REVEAL_SEC = Number(params.get("reveal")) || 10;  // сколько пок
 const WRONG_SEC = Number(params.get("wrong")) || 5;     // после неверного ответа — быстрее к новой фразе
 
 const TYPE_RU = {
-  idiom: "идиома", proverb: "пословица", "phrasal verb": "фразовый глагол",
+  idiom: "идиома", proverb: "пословица", "phrasal verb": LANG.verbKind[1],
   slang: "сленг", conversational: "разговорное", word: "слово",
 };
 
@@ -454,6 +456,8 @@ function lockCardHeight() {
 }
 
 function show(key, dir, isRevealed) {
+  const intro = LANG.intro && !isRevealed && !session && progress.state(key) === "unseen";
+  if (intro) dir = "en2ru";                                  // знакомство: сначала слово на изучаемом языке, под ним перевод
   cur = key; direction = dir; revealed = false;
   syncSessBtn();
   const p = progress.phrases.get(key);
@@ -462,7 +466,7 @@ function show(key, dir, isRevealed) {
   if (session && !session.finished) pills.push(session.loop ? [`Закладки ${session.seen.length}/${session.pool.length}`, "sess"]
     : [`${session.pool ? "Слабые" : "Повтор"} ${session.done + 1}/${session.total}`, "sess"]);
   const kind = TYPE_RU[p.type] || p.type;
-  pills.push([kind[0].toUpperCase() + kind.slice(1), ""], [p.level, "lvl"], [dir === "en2ru" ? "EN → RU" : "RU → EN", "mode"]);
+  pills.push([kind[0].toUpperCase() + kind.slice(1), ""], [p.level, "lvl"], [dir === "en2ru" ? `${LANG.tag} → RU` : `RU → ${LANG.tag}`, "mode"]);
   if (state === "learning") pills.push(["↻", "rep"]);
   el.tag.replaceChildren(...pills.map(([text, cls]) => make("span", "pill " + cls, text)));
   el.tag.title = state === "learning" ? "повторение" : "";
@@ -478,7 +482,12 @@ function show(key, dir, isRevealed) {
   el.example.textContent = "";
   showActions();
   refreshFav();
-  if (isRevealed) {
+  if (intro) {                                    // новое слово: сразу с переводом, без таймера — дальше по «Далее» или Enter
+    progress.introduce(key);
+    reveal(null);
+    nextAt = Infinity; updateCountdown();
+    setStatus(p.type === "word" ? "Новое слово — запомните" : "Новая фраза — запомните", "ok");
+  } else if (isRevealed) {
     reveal(null);
   } else {
     el.check.hidden = el.show.hidden = el.hintBtn.hidden = false;
@@ -594,7 +603,7 @@ function refreshFav(animate = false) {
 }
 
 const TOAST_KIND = {
-  word: "Слово", slang: "Слово", idiom: "Идиома", "phrasal verb": "Глагол", proverb: "Пословица", conversational: "Фраза",
+  word: "Слово", slang: "Слово", idiom: "Идиома", "phrasal verb": LANG.verbKind[2], proverb: "Пословица", conversational: "Фраза",
 };
 
 function toggleFav() {
@@ -839,10 +848,10 @@ function showToast({ title, description = "", actionLabel = "", icon = "", onAct
 
 // ---------- нижняя панель: Учить / Повтор / Игры / Инвентарь (в нём закладки) / Прогресс ----------
 // порядок = «кто справа от кого» для анимации; настройки, игры, времена, повтор, прогресс и достижения — внутри «Больше» (на панели у них своей кнопки нет)
-const VIEWS = ["learn", "inv", "tr", "more", "general", "tenses", "tlesson", "games", "rev", "prog", "ach", "lvl", "assoc"];
+const VIEWS = ["learn", "inv", "tr", "more", "general", "tenses", "tlesson", "grammar", "glesson", "games", "rev", "prog", "ach", "lvl", "assoc"];
 const TABS = ["learn", "inv", "tr", "more"];
-const TAB_OF = { general: "more", tenses: "more", tlesson: "more", games: "more", rev: "more", prog: "more", ach: "more", lvl: "more", assoc: "more" };
-const BACK_OF = { tlesson: "tenses" };   // куда ведёт «назад» (по умолчанию — в «Больше»)
+const TAB_OF = { general: "more", tenses: "more", tlesson: "more", grammar: "more", glesson: "more", games: "more", rev: "more", prog: "more", ach: "more", lvl: "more", assoc: "more" };
+const BACK_OF = { tlesson: "tenses", glesson: "grammar" };   // куда ведёт «назад» (по умолчанию — в «Больше»)
 const tabOf = (v) => TAB_OF[v] || v;
 let view = "learn";
 let invTab = "saved";
@@ -862,7 +871,8 @@ function renderMore() {
   set("mstGames", `${GAMES.filter((g) => progress.data.flawless && progress.data.flawless[g]).length}/${GAMES.length} пройдено`);
   set("mstProg", `серия ${streak} ${plural(streak, "день", "дня", "дней")}`);
   set("mstAch", `${ach.filter((a) => a.date).length} из ${ach.length}`);
-  set("mstTenses", `освоено ${tenses} из ${TENSE_COUNT}`);
+  set("mstTenses", LANG.features.book ? `освоено: ${tensesView.mastered()}` : `освоено ${tenses} из ${TENSE_COUNT}`);
+  if (LANG.features.book) set("mstGrammar", `освоено: ${grammarView.mastered()}`);
   set("mstRev", pool ? `повторить: ${pool}` : "пока нет");
   set("mstDict", `${progress.phrases.size} записей`);
   const lv = Core.levelInfo(progress.data.xp || 0);
@@ -906,9 +916,11 @@ function showView(name) {
     progress.data.lvlSeen = { l: Core.levelInfo(xp).level, x: xp }; progress.save();
     clearTimeout(lvlChipTimer); lvlChipTimer = setTimeout(() => { for (const c of document.querySelectorAll("#lvlBody .delta")) { c.classList.add("out"); setTimeout(() => c.remove(), 1100); } }, 3000);
   }
-  if (name === "tenses") tenses.renderMap();
+  if (name === "tenses") tensesView.renderMap();
+  if (name === "grammar") grammarView.renderMap();
+  if (name === "glesson") grammarView.renderLesson();
   if (name === "assoc") { if (prev !== "assoc") assoc.reset(); assoc.render(); }
-  if (name === "tlesson") tenses.renderLesson();
+  if (name === "tlesson") tensesView.renderLesson();
   if (name === "more") { renderMore(); animateList($("moreBody"), { entrance: true, bottomEl: $("bar") }); }   // подписи и точки обновляются, блоки выезжают, как слова в «Закладках»
   if (name === "prog") { progChange = progressChange(progress); renderProg(true); markProgressSeen(progress); clearTimeout(chipTimer); chipTimer = setTimeout(hideChips, 3000); }   // стрелки показывают, что изменилось с прошлого захода; потом снимок обновляется
   if (name === "ach") {
@@ -1011,7 +1023,7 @@ let dictSorted = null;   // база не меняется, поэтому ал�
 let dictKind = null;     // фильтр словаря: null — все, иначе вид записи (phrase.type)
 let favKind = null, favLevel = null;   // фильтры закладок: null — все; не запоминаются между запусками
 let favSort = "new";                   // порядок закладок: "new" — сначала новые, "abc" — по алфавиту, "level" — по уровню (A2 → B2, внутри по алфавиту)
-const enCollator = new Intl.Collator("en", { sensitivity: "base" });
+const enCollator = new Intl.Collator(LANG.code, { sensitivity: "base" });
 /** Закладки в выбранном порядке. Старые закладки без даты добавления — в конце (из них сначала те, что позже появились в прогрессе). */
 function sortFavs(keys) {
   const at = (k) => progress.cards[k].favAt || 0, lvl = (k) => progress.phrases.get(k).level || "~", idx = new Map(keys.map((k, i) => [k, i]));
@@ -1024,7 +1036,9 @@ function invKeys(tab) {
   if (tab === "saved") return sortFavs(progress.favorites().filter((k) => { const p = progress.phrases.get(k); return (!favKind || p.type === favKind) && (!favLevel || p.level === favLevel); }));
   if (tab === "hard") return progress.hardCards();
   if (tab === "dict") {
-    dictSorted = dictSorted || [...progress.phrases.keys()].sort(enCollator.compare);   // тот же порядок, что localeCompare, но в разы быстрее (один «сравниватель» на все 1200 слов)
+    const ARTICLE = { es: /^(el|la|los|las) /, ro: /^(un|o|a) / }[LANG.code];   // у румынского «a» — частица перед глаголом
+    const bare = (k) => (ARTICLE ? k.replace(ARTICLE, "") : k);
+    dictSorted = dictSorted || [...progress.phrases.keys()].sort((x, y) => enCollator.compare(bare(x), bare(y)));   // тот же порядок, что localeCompare, но в разы быстрее (один «сравниватель» на все 1200 слов)
     return dictKind ? dictSorted.filter((k) => progress.phrases.get(k).type === dictKind) : dictSorted;
   }
   return progress.keysByState(tab);
@@ -1487,7 +1501,12 @@ const touchOnly = () => window.matchMedia("(pointer: coarse)").matches;
 
 // «Времена» (tenses.js): карта 12 времён, уроки, тесты
 const assoc = initAssoc({ make, play, $, getProgress: () => progress, phrases: () => progress.phrases, shuffle, batch: () => roundSize("assoc"), batchField: assocBatchField, popIn, startsWord, bar: () => $("bar"), gainXp });
-const tenses = initTenses({ make, play, $, getProgress: () => progress, version: VER, shuffle, animateList, showView, touchOnly, onResult: () => announceAchievements() });
+const bookCtx = { make, play, $, getProgress: () => progress, version: VER, shuffle, animateList, showView };
+// «Времена»: у английского свой экран (12 времён), у других языков — учебник; «Грамматика» есть только в учебнике
+const tensesView = LANG.features.book
+  ? initBook(bookCtx, { file: "data/book_tenses.json", prefix: "t_", mapBody: "tensesBody", lessonBody: "tlessonBody", mapView: "tenses", lessonView: "tlesson" })
+  : initTenses({ ...bookCtx, touchOnly, onResult: () => announceAchievements() });
+const grammarView = initBook(bookCtx, { file: "data/book_grammar.json", prefix: "g_", mapBody: "grammarBody", lessonBody: "glessonBody", mapView: "grammar", lessonView: "glesson" });
 
 function answerGame(option) {
   if (!game || game.picked !== null) return;
@@ -1942,11 +1961,12 @@ const sheetClose = () => {
 
 // ---------- режим «что учить»: кнопка в правом нижнем углу карточки, выбор видов ----------
 const KINDS = [
-  ["word", "Слова"], ["phrasal verb", "Фразовые глаголы"], ["conversational", "Фразы"],
+  ["word", "Слова"], ["phrasal verb", LANG.verbKind[0]], ["conversational", "Фразы"],
   ["idiom", "Идиомы"], ["slang", "Сленг"], ["proverb", "Пословицы"],
 ];
 
-const LEVELS = ["A2", "B1", "B2"];   // A1 в базе нет
+const LEVELS = ["A1", "A2", "B1", "B2"];   // в boot остаются только те уровни и виды, что есть в базе
+const LEVEL_NOTE = { A1: "самое начало", A2: "попроще", B1: "средний", B2: "выше среднего" };
 
 /** Набор выбранных уровней или null, если выбраны все (тогда уровень не фильтруется). */
 function allowedLevels() {
@@ -2040,7 +2060,8 @@ function openModes() {
     box.append(make("p", "", "Выберите виды и уровни, можно по нескольку. Карточки будут только из выбранных."));
     box.append(group("Виды", "Все виды", KINDS, kindSel, kindsAll, kindCount, "", (k) => save(k, levelSel)));
     box.append(group("Уровень", "Все уровни", LEVELS.map((l) => [l, l]), levelSel, levelsAll, levelCount, " levels", (l) => save(kindSel, l)));
-    box.append(make("p", "levelnote", "A2 — попроще, B1 — средний, B2 — выше среднего."));
+    box.querySelector(".kindgrid.levels").style.gridTemplateColumns = `repeat(${LEVELS.length}, 1fr)`;
+    box.append(make("p", "levelnote", LEVELS.map((l) => `${l} — ${LEVEL_NOTE[l]}`).join(", ") + "."));
     const cards = make("div", "kindsec"), cgrid = make("div", "kindgrid levels");
     for (const [mode, label, n] of [["all", "Все", fitCount], ["new", "Только новые", newCount], ["learned", "Только выученные", learnedCount]]) {
       const on = mode === (onlyNew() ? "new" : onlyLearned() ? "learned" : "all");
@@ -2392,7 +2413,7 @@ function renderGeneral() {
       settings().bg = v; progress.save(); applyBg();
     })], '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/>'),
     card("Время на ответ", [askSlider()], '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v4l2.5 1.5M9.5 3.5h5"/>'),
-    card("Ассоциации", [assocBatchField()], '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>'),
+    ...(LANG.features.assoc ? [card("Ассоциации", [assocBatchField()], '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>')] : []),
     card("Напоминания", [                                    // в «Больше»: точка у «Повтора» (есть что повторять) и у «Достижений» (есть новое)
       field("Повтор", ONOFF, settings().dotRev !== false, (v) => { settings().dotRev = v; progress.save(); }),
       field("Достижения", ONOFF, settings().dotAch !== false, (v) => { settings().dotAch = v; progress.save(); }),
@@ -2475,9 +2496,9 @@ function setupTranslator() {
   const showError = (msg) => { res.textContent = ""; foot.hidden = true; err.textContent = msg; err.hidden = false; };
   const stop = () => { clearTimeout(timer); if (ctl) { ctl.abort(); ctl = null; } };
   const refresh = () => {
-    $("trFrom").textContent = dir === "ru" ? "Русский" : "English";
-    $("trTo").textContent = dir === "ru" ? "English" : "Русский";
-    input.placeholder = dir === "ru" ? "Введите текст на русском" : "Type text in English";
+    $("trFrom").textContent = dir === "ru" ? "Русский" : LANG.name;
+    $("trTo").textContent = dir === "ru" ? LANG.name : "Русский";
+    input.placeholder = dir === "ru" ? "Введите текст на русском" : LANG.typeHint;
     $("trCount").textContent = String(input.value.length);
     clear.hidden = !input.value;
   };
@@ -2673,7 +2694,7 @@ function openAiSetup() {
     const head = make("div", "aihead");
     head.append(make("h2", "", aiKey() ? "Ключ ИИ" : "Подключите ИИ"), aiIconBtn(SVG_X, "Закрыть", sheetClose));
     box.append(head,
-      make("p", "", "Здесь можно спросить про английский: правила, разницу между словами, почему ответ неправильный. Для этого нужен бесплатный ключ Google — получить его надо один раз, это пара минут."));
+      make("p", "", `Здесь можно спросить про ${LANG.about}: правила, разницу между словами, почему ответ неправильный. Для этого нужен бесплатный ключ Google — получить его надо один раз, это пара минут.`));
     const steps = make("ol", "aisteps");
     for (const t of ["Нажмите кнопку ниже — откроется Google AI Studio.", "Войдите в аккаунт Google и нажмите «Create API key» («Создать ключ»).", "Скопируйте ключ и вставьте его в поле ниже."]) steps.append(make("li", "", t));
     const open = make("button", "btn wide", "Открыть Google AI Studio");
@@ -2768,7 +2789,7 @@ function openAiChat() {
     const note = (t) => { hint.textContent = t; hint.hidden = false; clearTimeout(hintTimer); hintTimer = setTimeout(() => { hint.hidden = true; }, 3500); };
     const files = make("div", "aifiles"); files.hidden = true;
     const input = make("textarea");
-    Object.assign(input, { rows: 1, placeholder: "Спросите про английский…", maxLength: 1500 });
+    Object.assign(input, { rows: 1, placeholder: `Спросите про ${LANG.about}…`, maxLength: 1500 });
     input.setAttribute("aria-label", "Ваш вопрос");
     const tools = make("div", "aitools");
     const picker = make("input"); Object.assign(picker, { type: "file", accept: "image/*,application/pdf", multiple: true, hidden: true });
@@ -2903,7 +2924,7 @@ function openAiChat() {
     function fill() {
       list.replaceChildren();
       if (!AI.msgs.length) {
-        list.append(make("div", "aihint", "Спросите что угодно про английский: правила, разницу между словами, почему ответ оказался неправильным."));
+        list.append(make("div", "aihint", `Спросите что угодно про ${LANG.about}: правила, разницу между словами, почему ответ оказался неправильным.`));
         const chips = make("div", "aichips");
         const quick = ["Чем отличается Present Perfect от Past Simple?", "Когда нужны артикли a, an и the?", "Проверь моё предложение: I am agree with you"];
         const p = cur && view === "learn" ? progress.phrases.get(cur) : null;
@@ -3098,11 +3119,17 @@ async function boot() {
     fit();
   }
   const [list, aspect, saved] = await Promise.all([
-    fetch("data/phrases.json?v=36").then((r) => r.json()),
-    fetch("data/aspect.json?v=36").then((r) => r.json()),
+    fetch("data/phrases.json?v=37").then((r) => r.json()),
+    fetch("data/aspect.json?v=37").then((r) => r.json()),
     Store.load(),
   ]);
   phrases = list;
+  const types = new Set(list.map((p) => p.type)), levels = new Set(list.map((p) => p.level));
+  KINDS.splice(0, KINDS.length, ...KINDS.filter(([v]) => types.has(v)));
+  LEVELS.splice(0, LEVELS.length, ...LEVELS.filter((l) => levels.has(l)));
+  document.title = LANG.title;
+  // чего для этого языка нет — того нет и в «Больше» (style, а не hidden: у плиток свой display)
+  for (const [on, sel] of [[LANG.features.games, '[data-go="games"]'], [LANG.features.tenses || LANG.features.book, '[data-go="tenses"].tcell'], [LANG.features.assoc, "#assocRow"], [LANG.features.book, "#grammarRow"]]) if (!on) document.querySelector(`#more ${sel}`).style.display = "none";
   Core.setAspect(aspect);
   progress = new Core.Progress(phrases, saved, Store.save);
   progress.dev = Store.deviceId();   // счёт дня ведётся по устройствам — серия не рвётся, если в один день отвечали на телефоне и на компьютере

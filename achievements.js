@@ -2,8 +2,9 @@
 // Выданное достижение не отбирается: progress.data.ach = { id: "ГГГГ-ММ-ДД" } (день получения).
 // Счётчики: data.flawless = { pv: 1, dlg: 1 } — игры, пройденные без ошибок; data.flawRun — безупречных раундов подряд;
 // data.run — верных ответов подряд в обычных карточках, data.explored — что уже пробовал («Исследователь»). Всё это надо добавлять и в pack/unpack (storage.js).
-import { dayKey, HARD_MISSES, levelInfo } from "./core.js?v=36";
-import { MASTERED } from "./tenses.js?v=36";
+import { dayKey, HARD_MISSES, levelInfo } from "./core.js?v=37";
+import { MASTERED } from "./tenses.js?v=37";
+import { LANG } from "./lang.js?v=37";
 
 export const GAMES = ["pv", "dlg"];   // «Подставь частицу», «Диалоги»; новую игру добавить сюда, в ACHIEVEMENTS и вызывать recordRound
 const TENSES = {                       // id времён из data/tenses.json по группам карты
@@ -17,7 +18,7 @@ const totalCorrect = (p) => Object.values(p.data.days || {}).reduce((s, d) => s 
 
 const learned = (p) => p.keysByState("mastered");                       // вкладка «Выучено»
 const KIND_TYPES = ["word", "phrasal verb", "conversational", "idiom", "slang", "proverb"];   // как в «Что учить»
-const EXPLORE = ["pv", "dlg", "tenses", "rev", "mode"];                // что надо попробовать для «Исследователя»
+const EXPLORE = [...(LANG.features.games ? ["pv", "dlg"] : []), ...(LANG.features.tenses ? ["tenses"] : []), "rev", "mode"];   // что надо попробовать для «Исследователя»
 
 /** Субботы и воскресенья, в которые выполнена цель дня: лучший результат за одни выходные (0, 1 или 2). */
 function bestWeekend(p) {
@@ -43,7 +44,7 @@ function kindsLearned(p, need = 10) {
 const wasHard = (c) => c.hard || (c.misses || 0) >= HARD_MISSES;
 
 /** group — раздел на экране; value(p) — сколько уже есть; target — сколько нужно. */
-export const ACHIEVEMENTS = [
+const ALL_ACHIEVEMENTS = [
   ...[[3, "Искра", "3 дня"], [7, "Неделя огня", "7 дней"], [14, "Две недели", "14 дней"], [30, "Месяц огня", "30 дней"], [100, "Стодневка", "100 дней"]]
     .map(([n, title, days]) => ({ id: `streak${n}`, group: "fire", title, text: `Серия огонька — ${days} подряд`, target: n, value: (p) => p.streak() })),
   { id: "weekend", group: "fire", title: "Выходной боец", text: "Выполнить цель дня и в субботу, и в воскресенье одной недели", target: 2, value: bestWeekend },
@@ -79,9 +80,13 @@ export const ACHIEVEMENTS = [
   { id: "polyglot", group: "mastery", title: "Полиглот", text: "Выучить хотя бы по 10 записей каждого вида: слова, фразовые глаголы, фразы, идиомы, сленг, пословицы", target: KIND_TYPES.length, value: kindsLearned },
   { id: "idiomHunter", group: "mastery", title: "Охотник за идиомами", text: "Выучить 25 идиом", target: 25,
     value: (p) => learned(p).filter((k) => p.phrases.get(k).type === "idiom").length },
-  { id: "explorer", group: "explore", title: "Исследователь", text: "Попробовать всё: обе игры, «Времена», «Повтор» и «Что учить»", target: EXPLORE.length,
+  { id: "explorer", group: "explore", title: "Исследователь", text: LANG.features.games ? "Попробовать всё: обе игры, «Времена», «Повтор» и «Что учить»" : "Попробовать «Повтор» и «Что учить»", target: EXPLORE.length,
     value: (p) => EXPLORE.filter((k) => p.data.explored?.[k]).length },
 ];
+
+// без игр и «Времён» их достижения недостижимы; «Полиглот» и «Охотник за идиомами» требуют всех видов — они есть только в английской базе
+export const ACHIEVEMENTS = ALL_ACHIEVEMENTS.filter((a) => (a.group !== "games" || LANG.features.games) && (a.group !== "tenses" || LANG.features.tenses)
+  && (LANG.code === "en" || (a.id !== "polyglot" && a.id !== "idiomHunter")));
 
 export const GROUP_TITLES = { fire: "Огонёк", answers: "Ответы", level: "Уровень", games: "Игры", tenses: "Времена", words: "Выученные слова", saved: "Закладки", mastery: "Мастерство", explore: "Исследование" };
 
